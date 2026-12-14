@@ -10,9 +10,13 @@ fn write_file(path: String, contents: String) -> Result<(), String> {
     std::fs::write(path, contents).map_err(|e| e.to_string())
 }
 
-/// Creates an empty file. Fails rather than overwrite one that already exists.
+/// Creates an empty file, and any folders missing on the way (like VS Code's "a/b/c.ts").
+/// Fails rather than overwrite a file that already exists.
 #[tauri::command]
 fn create_file(path: String) -> Result<(), String> {
+    if let Some(parent) = std::path::Path::new(&path).parent() {
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
     std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)

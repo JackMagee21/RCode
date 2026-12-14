@@ -1,13 +1,16 @@
 /**
  * The Explorer: a file tree of state.folderPath. Folders load their contents the
  * first time they're expanded; clicking a file opens it in the editor.
- * New File (⌥⌘N) asks for a name inline, in the folder last clicked (or the root).
+ * New File (⌥⌘N) asks for a name inline, in the folder last clicked (or the root);
+ * like VS Code, "utils/math.ts" also creates the folders on the way.
+ * File icons come from the file-type registry in core/file-types.ts.
  * To change which files are hidden, edit HIDDEN in src-tauri/src/lib.rs.
  */
 import { invoke } from "@tauri-apps/api/core";
 import { join } from "@tauri-apps/api/path";
 import { message } from "@tauri-apps/plugin-dialog";
-import { ChevronRight, File, FilePlus, Files, Folder } from "lucide";
+import { ChevronRight, FilePlus, Files, Folder } from "lucide";
+import { fileTypeFor } from "../core/file-types";
 import { getState, onStateChange } from "../core/state";
 import { formatShortcut } from "../core/shortcuts";
 import type { View } from "../core/view";
@@ -37,6 +40,14 @@ async function addChildren(group: HTMLElement, dir: string, depth: number): Prom
   }
 }
 
+/** Re-reads a folder: adds new entries, drops gone ones, and keeps rows already shown
+ * (and anything expanded under them) exactly as they are. */
+async function refresh(group: Group, dir: string): Promise<void> {
+  const entries = await invoke<DirEntry[]>("list_dir", { path: dir });
+  const shown = new Map([...group.element.children].map((el) => [(el as HTMLElement).dataset.path, el]));
+  group.element.replaceChildren(...entries.map((e) => shown.get(e.path) ?? treeNode(e, dir, group.depth)));
+}
+
 function rowFor(entry: DirEntry, depth: number): HTMLButtonElement {
   const row = document.createElement("button");
   row.className = "tree-row";
@@ -63,7 +74,7 @@ function treeNode(entry: DirEntry, dir: string, depth: number): HTMLElement {
   const row = rowFor(entry, depth);
 
   if (!entry.isDir) {
-    row.append(spacer(), icon(File), nameLabel(entry.name));
+    row.append(spacer(), icon(fileTypeFor(entry.name).icon), nameLabel(entry.name));
     row.classList.toggle("is-selected", entry.path === getState().filePath);
     row.addEventListener("click", () => {
       targetDir = dir;
@@ -94,6 +105,7 @@ function treeNode(entry: DirEntry, dir: string, depth: number): HTMLElement {
   });
 
   const node = document.createElement("div");
+  node.dataset.path = entry.path;
   node.append(row, children);
   return node;
 }
@@ -107,7 +119,7 @@ function askForName(group: Group): Promise<string | null> {
   input.className = "tree-input";
   input.setAttribute("aria-label", "New file name");
   input.spellcheck = false;
-  row.append(spacer(), icon(File), input);
+  row.append(spacer(), icon(fileTypeFor("").icon), input);
   group.element.prepend(row);
   input.focus();
 
@@ -125,12 +137,16 @@ function askForName(group: Group): Promise<string | null> {
   });
 }
 
-/** Puts a new file's row among its sibling files, in A to Z order (folders stay first). */
-function insertFileRow(group: Group, dir: string, name: string, path: string): void {
-  const next = [...group.element.children].find(
-    (el) => el.matches("button.tree-row") && el.textContent!.toLowerCase() > name.toLowerCase(),
-  );
-  group.element.insertBefore(treeNode({ name, path, isDir: false }, dir, group.depth), next ?? null);
+/** Shows a newly created file: refreshes each folder on its way, expanding them as it goes. */
+async function reveal(dir: string, segments: string[]): Promise<void> {
+  let current = dir;
+  for (const [i, segment] of segments.entries()) {
+    await refresh(groups.get(current)!, current);
+    if (i === segments.length - 1) break;
+    current = await join(current, segment);
+    await groups.get(current)!.expand();
+  }
+  targetDir = current;
 }
 
 export async function newFileInFolder(): Promise<void> {
@@ -144,20 +160,22 @@ export async function newFileInFolder(): Promise<void> {
   await group.expand();
   const name = await askForName(group);
   if (!name) return;
-  if (/[/\\]/.test(name)) {
-    await message("A file name can't contain “/” or “\\”.", { title: "Can't Create File", kind: "error" });
+  const segments = name.split(/[/\\]/);
+  if (segments.some((part) => part === "" || part === "." || part === "..")) {
+    await message(`“${name}” isn't a valid file name.`, { title: "Can't Create File", kind: "error" });
     return;
   }
 
-  const path = await join(dir, name);
+  const path = await join(dir, ...segments);
   try {
     await invoke("create_file", { path });
   } catch (error) {
     await message(String(error), { title: `Can't Create “${name}”`, kind: "error" });
     return;
   }
-  insertFileRow(group, dir, name, path);
+  await reveal(dir, segments);
   await openPath(path);
+  document.querySelector(`.tree-row[data-path="${CSS.escape(path)}"]`)?.scrollIntoView({ block: "nearest" });
 }
 
 export const explorerView: View = {

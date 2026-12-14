@@ -3,19 +3,13 @@
  * Xcode-like theme, switched live with the system light/dark appearance.
  * Other features change the document through loadDocument(), getText() and markSaved();
  * the editor mirrors filePath and edited into app state for the UI.
- * To support another language: install its @codemirror/lang-* package and add it to `languages`.
+ * Highlighting comes from the file-type registry: to support a new language, see core/file-types.ts.
  * To add other editor behaviour (keymaps etc.), add it to extensionsFor() below.
  */
 import { basicSetup, EditorView } from "codemirror";
 import { Compartment, EditorState, type Extension, type Text } from "@codemirror/state";
-import { css } from "@codemirror/lang-css";
-import { html } from "@codemirror/lang-html";
-import { javascript } from "@codemirror/lang-javascript";
-import { json } from "@codemirror/lang-json";
-import { markdown } from "@codemirror/lang-markdown";
-import { python } from "@codemirror/lang-python";
-import { rust } from "@codemirror/lang-rust";
 import { xcodeDarkInit, xcodeLightInit } from "@uiw/codemirror-theme-xcode";
+import { fileTypeFor } from "../core/file-types";
 import { getState, setState } from "../core/state";
 
 // Theme colours come from the CLAUDE.md design tokens, so the editor matches the app chrome.
@@ -38,29 +32,6 @@ const layout = EditorView.theme({
   ".cm-content, .cm-gutters": { lineHeight: "1.5" },
 });
 
-/** File extension → language. Anything not listed opens as plain text. */
-const languages: Record<string, () => Extension> = {
-  js: () => javascript(),
-  mjs: () => javascript(),
-  cjs: () => javascript(),
-  jsx: () => javascript({ jsx: true }),
-  ts: () => javascript({ typescript: true }),
-  tsx: () => javascript({ typescript: true, jsx: true }),
-  json: () => json(),
-  css: () => css(),
-  html: () => html(),
-  htm: () => html(),
-  md: () => markdown(),
-  markdown: () => markdown(),
-  py: () => python(),
-  rs: () => rust(),
-};
-
-function languageFor(path: string): Extension {
-  const ext = path.split(/[/\\]/).pop()!.split(".").pop()!.toLowerCase();
-  return languages[ext]?.() ?? [];
-}
-
 const darkMode = matchMedia("(prefers-color-scheme: dark)");
 const theme = new Compartment();
 const language = new Compartment();
@@ -76,12 +47,19 @@ function syncEdited(doc: Text): void {
   if (edited !== getState().edited) setState({ edited });
 }
 
-function extensionsFor(path: string | null): Extension[] {
+/** Highlighting loads in the background; skipped if another file is showing by the time it arrives. */
+async function setLanguage(path: string | null): Promise<void> {
+  const load = path ? fileTypeFor(path).language : undefined;
+  const extension = load ? await load() : [];
+  if (getState().filePath === path) view.dispatch({ effects: language.reconfigure(extension) });
+}
+
+function extensionsFor(): Extension[] {
   return [
     basicSetup,
     layout,
     theme.of(darkMode.matches ? dark : light),
-    language.of(path ? languageFor(path) : []),
+    language.of([]),
     EditorView.updateListener.of((u) => {
       if (u.docChanged) syncEdited(u.state.doc);
     }),
@@ -91,9 +69,10 @@ function extensionsFor(path: string | null): Extension[] {
 /** Shows a file. A fresh EditorState, so undo can't step back into the previous file. */
 export function loadDocument(path: string | null, text: string): void {
   lineBreak = text.includes("\r\n") ? "\r\n" : "\n";
-  view.setState(EditorState.create({ doc: text, extensions: extensionsFor(path) }));
+  view.setState(EditorState.create({ doc: text, extensions: extensionsFor() }));
   saved = view.state.doc;
   setState({ filePath: path, edited: false });
+  setLanguage(path);
   view.focus();
 }
 
@@ -105,10 +84,9 @@ export function getText(): string {
 /** After a save: `text` is what was written. Typing during the save still counts as edited. */
 export function markSaved(path: string, text: string): void {
   saved = view.state.toText(text);
-  if (path !== getState().filePath) {
-    view.dispatch({ effects: language.reconfigure(languageFor(path)) });
-  }
+  const renamed = path !== getState().filePath;
   setState({ filePath: path, edited: !view.state.doc.eq(saved) });
+  if (renamed) setLanguage(path);
 }
 
 export function setupEditor(): void {
