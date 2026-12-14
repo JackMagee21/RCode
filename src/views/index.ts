@@ -6,5 +6,6 @@ import type { View } from "../core/view";
 import { explorerView } from "./explorer";
 import { searchView } from "./search";
 import { sourceControlView } from "./source-control";
+import { debugMenu } from "./debug";
 
-export const views: View[] = [explorerView, searchView, sourceControlView];
+export const views: View[] = [explorerView, searchView, sourceControlView, debugMenu];
