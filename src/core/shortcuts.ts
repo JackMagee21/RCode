@@ -1,0 +1,59 @@
+/**
+ * Keyboard shortcuts. Register one with registerShortcut(); every
+ * shortcut in the app goes through here, so there is one keydown listener.
+ */
+
+/** `mod` is ⌘ on Mac and Ctrl on Windows/Linux. `key` is a single uppercase letter or a key name. */
+export type Shortcut = {
+  key: string;
+  mod?: boolean;
+  shift?: boolean;
+  alt?: boolean;
+  ctrl?: boolean;
+};
+
+export const isMac = navigator.platform.toUpperCase().includes("MAC");
+
+const bindings: { shortcut: Shortcut; run: () => void }[] = [];
+let listening = false;
+
+export function registerShortcut(shortcut: Shortcut, run: () => void): void {
+  bindings.push({ shortcut, run });
+  if (!listening) {
+    window.addEventListener("keydown", onKeyDown);
+    listening = true;
+  }
+}
+
+/** For tooltips: "⇧⌘E" on Mac, "Ctrl+Shift+E" elsewhere. */
+export function formatShortcut(s: Shortcut): string {
+  if (isMac) {
+    return `${s.ctrl ? "⌃" : ""}${s.alt ? "⌥" : ""}${s.shift ? "⇧" : ""}${s.mod ? "⌘" : ""}${s.key}`;
+  }
+  const parts: string[] = [];
+  if (s.ctrl || s.mod) parts.push("Ctrl");
+  if (s.alt) parts.push("Alt");
+  if (s.shift) parts.push("Shift");
+  parts.push(s.key);
+  return parts.join("+");
+}
+
+function matches(e: KeyboardEvent, s: Shortcut): boolean {
+  const wantMeta = isMac && !!s.mod;
+  const wantCtrl = isMac ? !!s.ctrl : !!(s.ctrl || s.mod);
+  return (
+    e.key.toUpperCase() === s.key.toUpperCase() &&
+    e.metaKey === wantMeta &&
+    e.ctrlKey === wantCtrl &&
+    e.shiftKey === !!s.shift &&
+    e.altKey === !!s.alt
+  );
+}
+
+function onKeyDown(e: KeyboardEvent): void {
+  const binding = bindings.find((b) => matches(e, b.shortcut));
+  if (binding) {
+    e.preventDefault();
+    binding.run();
+  }
+}
