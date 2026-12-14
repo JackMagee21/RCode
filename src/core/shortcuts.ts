@@ -14,11 +14,13 @@ export type Shortcut = {
 
 export const isMac = navigator.platform.toUpperCase().includes("MAC");
 
-const bindings: { shortcut: Shortcut; run: () => void }[] = [];
+const bindings: { shortcut: Shortcut; run: () => void; when?: () => boolean }[] = [];
 let listening = false;
 
-export function registerShortcut(shortcut: Shortcut, run: () => void): void {
-  bindings.push({ shortcut, run });
+/** `when`: only handle the key while this returns true, e.g. while a panel has focus.
+ * Otherwise the key goes on to the editor (or the next matching shortcut). */
+export function registerShortcut(shortcut: Shortcut, run: () => void, when?: () => boolean): void {
+  bindings.push({ shortcut, run, when });
   if (!listening) {
     window.addEventListener("keydown", onKeyDown);
     listening = true;
@@ -63,7 +65,7 @@ function matches(e: KeyboardEvent, s: Shortcut): boolean {
 }
 
 function onKeyDown(e: KeyboardEvent): void {
-  const binding = bindings.find((b) => matches(e, b.shortcut));
+  const binding = bindings.find((b) => matches(e, b.shortcut) && (!b.when || b.when()));
   if (binding) {
     e.preventDefault();
     binding.run();

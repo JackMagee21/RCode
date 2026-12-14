@@ -28,6 +28,12 @@ fn create_file(path: String) -> Result<(), String> {
         })
 }
 
+/// Moves a file or folder to the Trash, so a mistaken delete can be put back.
+#[tauri::command]
+fn move_to_trash(path: String) -> Result<(), String> {
+    trash::delete(&path).map_err(|e| e.to_string())
+}
+
 /// Names the Explorer never shows (the same defaults as VS Code's files.exclude).
 const HIDDEN: &[&str] = &[".git", ".svn", ".hg", ".DS_Store", "Thumbs.db"];
 
@@ -66,7 +72,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![read_file, write_file, list_dir, create_file])
+        .invoke_handler(tauri::generate_handler![read_file, write_file, list_dir, create_file, move_to_trash])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

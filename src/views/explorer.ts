@@ -3,17 +3,20 @@
  * first time they're expanded; clicking a file opens it in the editor.
  * New File (⌥⌘N) asks for a name inline, in the folder last clicked (or the root);
  * like VS Code, "utils/math.ts" also creates the folders on the way.
+ * Delete (⌘⌫ on a focused row, or right-click > Move to Trash) moves it to the Trash.
  * File icons come from the file-type registry in core/file-types.ts.
  * To change which files are hidden, edit HIDDEN in src-tauri/src/lib.rs.
  */
 import { invoke } from "@tauri-apps/api/core";
+import { Menu } from "@tauri-apps/api/menu";
 import { join } from "@tauri-apps/api/path";
 import { message } from "@tauri-apps/plugin-dialog";
 import { ChevronRight, FilePlus, Files, Folder } from "lucide";
 import { fileTypeFor } from "../core/file-types";
 import { getState, onStateChange } from "../core/state";
-import { formatShortcut } from "../core/shortcuts";
+import { formatShortcut, registerShortcut, toAccelerator } from "../core/shortcuts";
 import type { View } from "../core/view";
+import { loadDocument } from "../features/editor";
 import { openPath } from "../features/open-file";
 import { chooseFolder, openFolderShortcut } from "../features/open-folder";
 import { showView } from "../features/sidebar";
@@ -25,11 +28,64 @@ type DirEntry = { name: string; path: string; isDir: boolean };
 type Group = { element: HTMLElement; depth: number; expand(): Promise<void> };
 
 export const newFileInFolderShortcut = { key: "N", mod: true, alt: true };
+export const deleteShortcut = { key: "Backspace", mod: true };
 
 /** Every folder shown in the tree, by path. */
 const groups = new Map<string, Group>();
 /** Where New File puts its file: the folder last clicked, or the folder of the file last clicked. */
 let targetDir: string | null = null;
+/** The highlighted row: the one last clicked, or the file opened in the editor. */
+let selectedPath: string | null = null;
+
+/** `dir` also moves the New File target; leave it out to only move the highlight. */
+function select(path: string | null, dir?: string): void {
+  selectedPath = path;
+  if (dir !== undefined) targetDir = dir;
+  for (const row of document.querySelectorAll<HTMLElement>(".tree-row")) {
+    row.classList.toggle("is-selected", row.dataset.path === path);
+  }
+}
+
+/** True if `path` is `dir` itself or anything inside it. */
+function isInside(path: string, dir: string): boolean {
+  return path === dir || path.startsWith(dir + "/") || path.startsWith(dir + "\\");
+}
+
+async function moveToTrash(path: string): Promise<void> {
+  const name = path.split(/[/\\]/).pop()!;
+  const choice = await message("You can restore it from the Trash.", {
+    title: `Are you sure you want to delete “${name}”?`,
+    kind: "warning",
+    buttons: { ok: "Move to Trash", cancel: "Cancel" },
+  });
+  if (choice !== "Move to Trash") return;
+  try {
+    await invoke("move_to_trash", { path });
+  } catch (error) {
+    await message(String(error), { title: `Can't Delete “${name}”`, kind: "error" });
+    return;
+  }
+
+  document.querySelector(`[role="tree"] [data-path="${CSS.escape(path)}"]`)?.remove();
+  for (const dir of groups.keys()) if (isInside(dir, path)) groups.delete(dir);
+  if (targetDir && isInside(targetDir, path)) targetDir = null;
+  if (selectedPath && isInside(selectedPath, path)) selectedPath = null;
+  // The open file went with it: close it, unless it has unsaved changes (saving puts it back).
+  const { filePath, edited } = getState();
+  if (filePath && isInside(filePath, path) && !edited) loadDocument(null, "");
+}
+
+/** The native right-click menu for a row. */
+async function showRowMenu(path: string): Promise<void> {
+  const menu = await Menu.new({
+    items: [
+      { text: "New File…", accelerator: toAccelerator(newFileInFolderShortcut), action: () => void newFileInFolder() },
+      { item: "Separator" },
+      { text: "Move to Trash", accelerator: toAccelerator(deleteShortcut), action: () => void moveToTrash(path) },
+    ],
+  });
+  await menu.popup();
+}
 
 async function addChildren(group: HTMLElement, dir: string, depth: number): Promise<void> {
   try {
@@ -75,10 +131,15 @@ function treeNode(entry: DirEntry, dir: string, depth: number): HTMLElement {
 
   if (!entry.isDir) {
     row.append(spacer(), icon(fileTypeFor(entry.name).icon), nameLabel(entry.name));
-    row.classList.toggle("is-selected", entry.path === getState().filePath);
-    row.addEventListener("click", () => {
-      targetDir = dir;
-      openPath(entry.path);
+    row.classList.toggle("is-selected", entry.path === selectedPath);
+    row.addEventListener("click", async () => {
+      select(entry.path, dir);
+      await openPath(entry.path);
+      row.focus(); // like VS Code: a single click keeps focus in the tree, ready for ⌘⌫
+    });
+    row.addEventListener("contextmenu", () => {
+      select(entry.path, dir);
+      showRowMenu(entry.path);
     });
     return row;
   }
@@ -99,9 +160,15 @@ function treeNode(entry: DirEntry, dir: string, depth: number): HTMLElement {
     return loading ?? Promise.resolve();
   }
   groups.set(entry.path, { element: children, depth: depth + 1, expand: () => setExpanded(true) });
+  row.classList.toggle("is-selected", entry.path === selectedPath);
   row.addEventListener("click", () => {
-    targetDir = entry.path;
+    select(entry.path, entry.path);
+    row.focus(); // WebKit doesn't focus buttons on click
     setExpanded(row.getAttribute("aria-expanded") !== "true");
+  });
+  row.addEventListener("contextmenu", () => {
+    select(entry.path, entry.path);
+    showRowMenu(entry.path);
   });
 
   const node = document.createElement("div");
@@ -190,6 +257,14 @@ export const explorerView: View = {
     tree.setAttribute("role", "tree");
     container.append(empty, tree);
 
+    // Only while a tree row has focus: in the editor ⌘⌫ deletes to the start of the line.
+    const focusedRow = () => (tree.contains(document.activeElement) ? document.activeElement : null);
+    registerShortcut(
+      deleteShortcut,
+      () => moveToTrash((focusedRow() as HTMLElement).dataset.path!),
+      () => focusedRow() instanceof HTMLButtonElement,
+    );
+
     let shownFolder: string | null = null;
     let shownFile: string | null = null;
     onStateChange(({ folderPath, filePath }) => {
@@ -199,6 +274,7 @@ export const explorerView: View = {
         tree.replaceChildren();
         groups.clear();
         targetDir = null;
+        selectedPath = getState().filePath;
         if (folderPath) {
           const loaded = addChildren(tree, folderPath, 0);
           groups.set(folderPath, { element: tree, depth: 0, expand: () => loaded });
@@ -206,9 +282,7 @@ export const explorerView: View = {
       }
       if (filePath !== shownFile) {
         shownFile = filePath;
-        for (const row of tree.querySelectorAll<HTMLElement>(".tree-row")) {
-          row.classList.toggle("is-selected", row.dataset.path === filePath);
-        }
+        select(filePath);
       }
     });
   },
