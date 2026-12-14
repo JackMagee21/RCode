@@ -287,8 +287,10 @@ button {
 .editor-area {
   display: flex;
   flex: 1;
-  align-items: center;
-  justify-content: center;
+  min-height: 0;
+  /* The editor is content, so it is selectable (the body turns selection off for chrome). */
+  user-select: text;
+  -webkit-user-select: text;
 }
 
 .empty-state {

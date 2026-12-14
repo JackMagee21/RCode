@@ -12,6 +12,7 @@
  */
 import { setState } from "./core/state";
 import { setupActivityBar } from "./features/activity-bar";
+import { setupEditor } from "./features/editor";
 import { setupNoContextMenu } from "./features/no-context-menu";
 import { setupSidebar } from "./features/sidebar";
 import { setupWindowFocus } from "./features/window-focus";
@@ -23,3 +24,4 @@ setupWindowFocus();
 setupNoContextMenu();
 setupSidebar(views);
 setupActivityBar(views);
+setupEditor();

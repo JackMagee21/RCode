@@ -25,6 +25,7 @@
     "@tauri-apps/api": "^2",
     "@tauri-apps/plugin-dialog": "^2.9.0",
     "@tauri-apps/plugin-opener": "^2",
+    "@uiw/codemirror-theme-xcode": "^4.25.14",
     "codemirror": "^6.0.2",
     "lucide": "^1.91.0"
   },
