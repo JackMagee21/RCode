@@ -48,8 +48,13 @@ export function toAccelerator(s: Shortcut): string {
 function matches(e: KeyboardEvent, s: Shortcut): boolean {
   const wantMeta = isMac && !!s.mod;
   const wantCtrl = isMac ? !!s.ctrl : !!(s.ctrl || s.mod);
+  // On a Mac, ⌥ turns e.key into a special character (⌥N is "˜"), so match the physical key instead.
+  const keyMatches =
+    s.alt && /^[A-Z]$/i.test(s.key)
+      ? e.code === `Key${s.key.toUpperCase()}`
+      : e.key.toUpperCase() === s.key.toUpperCase();
   return (
-    e.key.toUpperCase() === s.key.toUpperCase() &&
+    keyMatches &&
     e.metaKey === wantMeta &&
     e.ctrlKey === wantCtrl &&
     e.shiftKey === !!s.shift &&

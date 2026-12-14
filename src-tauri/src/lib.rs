@@ -10,6 +10,20 @@ fn write_file(path: String, contents: String) -> Result<(), String> {
     std::fs::write(path, contents).map_err(|e| e.to_string())
 }
 
+/// Creates an empty file. Fails rather than overwrite one that already exists.
+#[tauri::command]
+fn create_file(path: String) -> Result<(), String> {
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)
+        .map(|_| ())
+        .map_err(|e| match e.kind() {
+            std::io::ErrorKind::AlreadyExists => "There's already a file with that name.".into(),
+            _ => e.to_string(),
+        })
+}
+
 /// Names the Explorer never shows (the same defaults as VS Code's files.exclude).
 const HIDDEN: &[&str] = &[".git", ".svn", ".hg", ".DS_Store", "Thumbs.db"];
 
@@ -48,7 +62,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![read_file, write_file, list_dir])
+        .invoke_handler(tauri::generate_handler![read_file, write_file, list_dir, create_file])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
