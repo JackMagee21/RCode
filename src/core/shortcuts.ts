@@ -38,6 +38,13 @@ export function formatShortcut(s: Shortcut): string {
   return parts.join("+");
 }
 
+/** For the native menu: Tauri accelerator syntax, e.g. "CmdOrCtrl+Shift+E". */
+export function toAccelerator(s: Shortcut): string {
+  return [s.ctrl && "Ctrl", s.mod && "CmdOrCtrl", s.alt && "Alt", s.shift && "Shift", s.key]
+    .filter(Boolean)
+    .join("+");
+}
+
 function matches(e: KeyboardEvent, s: Shortcut): boolean {
   const wantMeta = isMac && !!s.mod;
   const wantCtrl = isMac ? !!s.ctrl : !!(s.ctrl || s.mod);

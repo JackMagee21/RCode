@@ -273,9 +273,27 @@ button {
 }
 
 .toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
   height: var(--toolbar-height);
   flex-shrink: 0;
+  padding: 0 var(--space-5);
   border-bottom: 1px solid var(--separator);
+}
+
+/* Clicks pass through to the toolbar, so the title area still drags the window. */
+.document-title {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-weight: 600;
+  pointer-events: none;
+}
+
+.document-edited {
+  font-weight: 400;
+  color: var(--text-secondary);
 }
 
 /* With the sidebar closed, the left column is narrower than the window

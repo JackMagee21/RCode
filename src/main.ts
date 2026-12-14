@@ -14,7 +14,10 @@ import { setState } from "./core/state";
 import { setupActivityBar } from "./features/activity-bar";
 import { setupEditor } from "./features/editor";
 import { setupNoContextMenu } from "./features/no-context-menu";
+import { setupOpenFile } from "./features/open-file";
+import { setupSaveFile } from "./features/save-file";
 import { setupSidebar } from "./features/sidebar";
+import { setupTitle } from "./features/title";
 import { setupWindowFocus } from "./features/window-focus";
 import { views } from "./views";
 
@@ -25,3 +28,6 @@ setupNoContextMenu();
 setupSidebar(views);
 setupActivityBar(views);
 setupEditor();
+setupOpenFile();
+setupSaveFile();
+setupTitle();
